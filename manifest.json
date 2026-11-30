@@ -1,0 +1,9 @@
+{
+  "name": "City Hole",
+  "short_name": "City Hole",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#87ceeb",
+  "theme_color": "#1e293b"
+}
