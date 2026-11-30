@@ -16,10 +16,14 @@
       position: fixed; top: env(safe-area-inset-top, 14px); left: 16px; right: 16px;
       display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10;
     }
+    .hud-left { display: flex; gap: 8px; align-items: center; }
     .pill {
       background: rgba(15, 23, 42, 0.76); color: #fff; padding: 10px 16px;
       border-radius: 999px; font-weight: 800; font-size: 1.1rem; backdrop-filter: blur(6px);
       box-shadow: 0 4px 14px rgba(0,0,0,0.22);
+    }
+    #muteBtn {
+      pointer-events: auto; cursor: pointer; border: none; font-size: 1.15rem; padding: 10px 13px;
     }
     #leaderboard {
       background: rgba(15, 23, 42, 0.76); color: #fff; padding: 10px 14px;
@@ -71,7 +75,10 @@
   <canvas id="c"></canvas>
 
   <div id="hud">
-    <div class="pill" id="scorePill">Score: 0</div>
+    <div class="hud-left">
+      <div class="pill" id="scorePill">Score: 0</div>
+      <button class="pill" id="muteBtn" type="button" aria-label="Toggle sound">🔊</button>
+    </div>
     <div class="pill" id="timerPill">2:00</div>
     <div id="leaderboard"></div>
   </div>
@@ -107,6 +114,100 @@
       navigator.serviceWorker.register("./sw.js").catch(() => {});
     }
 
+    // --- Procedural Web Audio API Sound Engine (Offline, Randomized Pitches) ---
+    let audioCtx = null;
+    let soundMuted = false;
+
+    function unlockAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+      }
+    }
+
+    function playTone({ type = "sine", f0 = 440, f1 = 660, dur = 0.14, gain = 0.16, delay = 0 }) {
+      if (soundMuted || !audioCtx) return;
+      const t = audioCtx.currentTime + delay;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(gain, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+
+    function playSwallowSound(pts) {
+      if (soundMuted) return;
+      unlockAudio();
+      // Randomize pitch & timbre slightly on every single gulp
+      const jitter = 0.86 + Math.random() * 0.32;
+      if (pts <= 3) {
+        // Tiny items & pedestrians: bubbly high pop
+        const base = (420 + Math.random() * 140) * jitter;
+        playTone({ type: "sine", f0: base * 0.72, f1: base * 1.45, dur: 0.11, gain: 0.15 });
+      } else if (pts <= 8) {
+        // Trees, cars & buses: mid-tone double gulp
+        const base = (240 + Math.random() * 70) * jitter;
+        playTone({ type: "triangle", f0: base * 1.2, f1: base * 0.65, dur: 0.14, gain: 0.2 });
+        playTone({ type: "sine", f0: base * 0.9, f1: base * 1.5, dur: 0.12, gain: 0.14, delay: 0.05 });
+      } else {
+        // Houses & skyscrapers: deep bass rumble + ascending chime
+        const base = (115 + Math.random() * 35) * jitter;
+        playTone({ type: "sawtooth", f0: base * 1.3, f1: base * 0.45, dur: 0.28, gain: 0.18 });
+        playTone({ type: "sine", f0: 520 * jitter, f1: 780 * jitter, dur: 0.18, gain: 0.14, delay: 0.07 });
+      }
+    }
+
+    function playBotSwallowSound() {
+      if (soundMuted) return;
+      unlockAudio();
+      const jitter = 0.9 + Math.random() * 0.2;
+      playTone({ type: "triangle", f0: 580 * jitter, f1: 190 * jitter, dur: 0.24, gain: 0.2 });
+      playTone({ type: "sine", f0: 440 * jitter, f1: 880 * jitter, dur: 0.2, gain: 0.16, delay: 0.12 });
+    }
+
+    function playSizeUpSound() {
+      if (soundMuted) return;
+      unlockAudio();
+      const root = 392 + Math.random() * 48; // slight key variation
+      [1, 1.25, 1.5, 2].forEach((mult, idx) => {
+        playTone({ type: "triangle", f0: root * mult, f1: root * mult * 1.03, dur: 0.16, gain: 0.15, delay: idx * 0.065 });
+      });
+    }
+
+    function playWinSound() {
+      if (soundMuted) return;
+      unlockAudio();
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, idx) => {
+        playTone({ type: "triangle", f0: freq, f1: freq * 1.02, dur: 0.24, gain: 0.18, delay: idx * 0.09 });
+      });
+    }
+
+    function playTickSound() {
+      if (soundMuted) return;
+      unlockAudio();
+      playTone({ type: "sine", f0: 880, f1: 720, dur: 0.07, gain: 0.1 });
+    }
+
+    const muteBtn = document.getElementById("muteBtn");
+    muteBtn.addEventListener("click", () => {
+      soundMuted = !soundMuted;
+      muteBtn.textContent = soundMuted ? "🔇" : "🔊";
+      if (!soundMuted) {
+        unlockAudio();
+        playSwallowSound(2);
+      }
+    });
+
     const canvas = document.getElementById("c");
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -131,13 +232,11 @@
     sun.shadow.camera.bottom = -85;
     scene.add(sun);
 
-    // City grid constants: 4x4 city blocks separated by 2-lane roads
     const ARENA = 76;
     const ROAD_COORDS = [-54, -18, 18, 54];
     const BLOCK_CENTERS = [-36, 0, 36];
     const BLOCK_SIZE = 28;
 
-    // Base grass ground
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(ARENA * 2.6, ARENA * 2.6),
       new THREE.MeshLambertMaterial({ color: 0x6ee7b7 })
@@ -146,7 +245,6 @@
     ground.receiveShadow = true;
     scene.add(ground);
 
-    // Asphalt Roads + Dashed Yellow Center Lines
     const asphaltMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
     const dashMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
@@ -174,7 +272,6 @@
       }
     });
 
-    // Raised Sidewalks & Curbs on every city block
     const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
     const lawnMat = new THREE.MeshLambertMaterial({ color: 0x4ade80 });
     BLOCK_CENTERS.forEach((bx, ix) => {
@@ -192,7 +289,6 @@
       });
     });
 
-    // Outer perimeter curb wall
     const wallMat = new THREE.MeshLambertMaterial({ color: 0xf87171 });
     [
       [0, 1.2, -ARENA, ARENA * 2 + 2, 2.4, 2],
@@ -205,7 +301,6 @@
       scene.add(m);
     });
 
-    // Procedural Window Texture for Skyscrapers & Houses
     function makeBuildingTexture(baseHex, cols, rows) {
       const cv = document.createElement("canvas");
       cv.width = 128; cv.height = 256;
@@ -227,7 +322,6 @@
       return tex;
     }
 
-    // --- 3D Multi-Part Prop Builders ---
     function buildPerson(shirtColor) {
       const g = new THREE.Group();
       const legs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.32), new THREE.MeshLambertMaterial({ color: 0x1e3a8a }));
@@ -360,11 +454,12 @@
       return { mesh: g, mats: [wallMat, roofMat], h, halfW: w / 2, halfD: d / 2 };
     }
 
-    // Game State
     let gameMode = "easy";
     let playerColor = "#ec4899";
     let running = false;
     let timeLeft = 120;
+    let lastWholeSec = 120;
+    let nextMilestoneR = 1.6;
     let props = [];
     let buildings = [];
     let holes = [];
@@ -405,7 +500,6 @@
       props = [];
       buildings = [];
 
-      // 1. Buildings on outer 8 city blocks + secret people standing INSIDE buildings
       BLOCK_CENTERS.forEach((bx, ix) => {
         BLOCK_CENTERS.forEach((bz, iz) => {
           if (ix === 1 && iz === 1) {
@@ -491,7 +585,6 @@
         });
       });
 
-      // 2. Walking Pedestrians on sidewalks (65 total, including 10 near player start)
       for (let i = 0; i < 65; i++) {
         let px, pz;
         if (i < 10) {
@@ -516,7 +609,6 @@
         });
       }
 
-      // 3. Driving Cars & Buses along road lanes (40 vehicles)
       for (let i = 0; i < 40; i++) {
         const horiz = i % 2 === 0;
         const roadC = ROAD_COORDS[i % ROAD_COORDS.length];
@@ -572,10 +664,11 @@
       }
 
       timeLeft = 120;
+      lastWholeSec = 120;
+      nextMilestoneR = 1.6;
       running = true;
     }
 
-    // Virtual Joystick & Keyboard
     const joyRing = document.getElementById("joyRing");
     const joyKnob = document.getElementById("joyKnob");
     let joyActive = false, joyOrigin = { x: 0, y: 0 }, inputVec = { x: 0, z: 0 };
@@ -586,6 +679,7 @@
 
     canvas.addEventListener("pointerdown", (e) => {
       if (!running) return;
+      unlockAudio();
       joyActive = true;
       joyOrigin = { x: e.clientX, y: e.clientY };
       joyRing.style.left = e.clientX + "px";
@@ -633,6 +727,8 @@
 
     const overlay = document.getElementById("overlay");
     document.getElementById("playBtn").addEventListener("click", () => {
+      unlockAudio();
+      playSizeUpSound();
       overlay.classList.add("hidden");
       resetMatch();
     });
@@ -656,9 +752,16 @@
       if (running) {
         if (gameMode === "easy") {
           timeLeft -= dt;
+          const wholeSec = Math.ceil(timeLeft);
+          if (wholeSec < lastWholeSec && wholeSec <= 5 && wholeSec >= 1) {
+            playTickSound();
+          }
+          lastWholeSec = wholeSec;
+
           if (timeLeft <= 0) {
             timeLeft = 0;
             running = false;
+            playWinSound();
             const sorted = [...holes].sort((a, b) => b.score - a.score);
             const rank = sorted.findIndex((h) => h.isPlayer) + 1;
             document.getElementById("titleEl").textContent = rank === 1 ? "You Won! 🏆" : `Finished #${rank}!`;
@@ -668,7 +771,6 @@
           }
         }
 
-        // Move player & easy bots
         holes.forEach((h) => {
           let dirX = 0, dirZ = 0;
           if (h.isPlayer) {
@@ -713,7 +815,6 @@
           h.mesh.scale.set(h.radius, 1, h.radius);
         });
 
-        // Hole-vs-hole swallowing
         for (let i = 0; i < holes.length; i++) {
           for (let j = 0; j < holes.length; j++) {
             if (i === j) continue;
@@ -721,6 +822,7 @@
             if (big.radius > small.radius * 1.25 && Math.hypot(big.x - small.x, big.z - small.z) < big.radius * 0.65) {
               big.score += 15;
               big.radius = Math.min(9.5, big.radius + 0.25);
+              if (big.isPlayer) playBotSwallowSound();
               small.x = (Math.random() * 2 - 1) * (ARENA - 14);
               small.z = (Math.random() * 2 - 1) * (ARENA - 14);
               small.radius = Math.max(1.05, small.radius * 0.85);
@@ -730,7 +832,6 @@
 
         const player = holes[0];
 
-        // X-Ray Building Transparency when player is near or behind any building
         buildings.forEach((b) => {
           if (b.falling) return;
           const nearX = Math.abs(player.x - b.x) < b.halfW + player.radius + 2.2;
@@ -741,7 +842,6 @@
           });
         });
 
-        // Update moving cars, pedestrians, and swallowing physics
         for (let i = props.length - 1; i >= 0; i--) {
           const p = props[i];
           if (!p.falling) {
@@ -783,6 +883,7 @@
                 p.falling = true;
                 p.swallowedBy = h;
                 if (p.mats) p.mats.forEach((m) => (m.opacity = 0.85));
+                if (h.isPlayer) playSwallowSound(p.pts);
                 break;
               }
             }
@@ -796,6 +897,10 @@
               const h = p.swallowedBy;
               h.score += p.pts;
               h.radius = Math.min(9.5, h.radius + p.pts * 0.018);
+              if (h.isPlayer && h.radius >= nextMilestoneR) {
+                playSizeUpSound();
+                nextMilestoneR += 0.65;
+              }
               scene.remove(p.mesh);
               props.splice(i, 1);
             }
