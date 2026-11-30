@@ -17,14 +17,14 @@
       display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; z-index: 10;
     }
     .pill {
-      background: rgba(15, 23, 42, 0.72); color: #fff; padding: 10px 16px;
-      border-radius: 999px; font-weight: 800; font-size: 1.15rem; backdrop-filter: blur(6px);
-      box-shadow: 0 4px 14px rgba(0,0,0,0.2);
+      background: rgba(15, 23, 42, 0.76); color: #fff; padding: 10px 16px;
+      border-radius: 999px; font-weight: 800; font-size: 1.1rem; backdrop-filter: blur(6px);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.22);
     }
     #leaderboard {
-      background: rgba(15, 23, 42, 0.72); color: #fff; padding: 10px 14px;
-      border-radius: 16px; font-size: 0.92rem; line-height: 1.5; backdrop-filter: blur(6px);
-      min-width: 155px;
+      background: rgba(15, 23, 42, 0.76); color: #fff; padding: 10px 14px;
+      border-radius: 16px; font-size: 0.9rem; line-height: 1.5; backdrop-filter: blur(6px);
+      min-width: 150px;
     }
     .lb-row { display: flex; justify-content: space-between; gap: 10px; }
     .lb-me { color: #fde047; font-weight: 800; }
@@ -81,7 +81,7 @@
   <div id="overlay">
     <div class="card">
       <h1 id="titleEl">City Hole</h1>
-      <p id="subEl">Drag anywhere to move and swallow the city!</p>
+      <p id="subEl">Swallow pedestrians, cars, trees & entire skyscrapers!</p>
 
       <div class="row" id="modeRow">
         <button class="mode-btn active" data-mode="easy">Easy Bots (2m)</button>
@@ -112,119 +112,429 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0x87ceeb, 75, 195);
+    scene.fog = new THREE.Fog(0x87ceeb, 85, 220);
 
-    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 300);
+    const camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.5, 320);
 
     scene.add(new THREE.AmbientLight(0xffffff, 0.72));
     const sun = new THREE.DirectionalLight(0xfffbeb, 0.95);
-    sun.position.set(45, 85, 35);
+    sun.position.set(55, 95, 45);
     sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.left = -85;
+    sun.shadow.camera.right = 85;
+    sun.shadow.camera.top = 85;
+    sun.shadow.camera.bottom = -85;
     scene.add(sun);
 
-    const ARENA = 68;
-    // Ground & grid roads
+    // City grid constants: 4x4 city blocks separated by 2-lane roads
+    const ARENA = 76;
+    const ROAD_COORDS = [-54, -18, 18, 54];
+    const BLOCK_CENTERS = [-36, 0, 36];
+    const BLOCK_SIZE = 28; // leaves 8-unit wide roads between blocks
+
+    // Base grass ground
     const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(ARENA * 2.4, ARENA * 2.4),
-      new THREE.MeshLambertMaterial({ color: 0x86efac })
+      new THREE.PlaneGeometry(ARENA * 2.6, ARENA * 2.6),
+      new THREE.MeshLambertMaterial({ color: 0x6ee7b7 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
 
-    const roadMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
-    for (let i = -48; i <= 48; i += 24) {
-      const r1 = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, 5.5), roadMat);
-      r1.rotation.x = -Math.PI / 2; r1.position.set(0, 0.02, i);
-      const r2 = new THREE.Mesh(new THREE.PlaneGeometry(5.5, ARENA * 2), roadMat);
-      r2.rotation.x = -Math.PI / 2; r2.position.set(i, 0.02, 0);
-      scene.add(r1, r2);
-    }
+    // Asphalt Roads + Dashed Yellow Center Lines
+    const asphaltMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
 
-    // Outer fence
+    ROAD_COORDS.forEach((coord) => {
+      const hRoad = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, 8), asphaltMat);
+      hRoad.rotation.x = -Math.PI / 2;
+      hRoad.position.set(0, 0.02, coord);
+      hRoad.receiveShadow = true;
+
+      const vRoad = new THREE.Mesh(new THREE.PlaneGeometry(8, ARENA * 2), asphaltMat);
+      vRoad.rotation.x = -Math.PI / 2;
+      vRoad.position.set(coord, 0.025, 0);
+      vRoad.receiveShadow = true;
+      scene.add(hRoad, vRoad);
+
+      for (let d = -ARENA + 6; d <= ARENA - 6; d += 6) {
+        const dashH = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.25), dashMat);
+        dashH.rotation.x = -Math.PI / 2;
+        dashH.position.set(d, 0.035, coord);
+
+        const dashV = new THREE.Mesh(new THREE.PlaneGeometry(0.25, 2.4), dashMat);
+        dashV.rotation.x = -Math.PI / 2;
+        dashV.position.set(coord, 0.035, d);
+        scene.add(dashH, dashV);
+      }
+    });
+
+    // Raised Sidewalks & Curbs on every city block
+    const sidewalkMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
+    const lawnMat = new THREE.MeshLambertMaterial({ color: 0x4ade80 });
+    BLOCK_CENTERS.forEach((bx, ix) => {
+      BLOCK_CENTERS.forEach((bz, iz) => {
+        const pad = new THREE.Mesh(new THREE.BoxGeometry(BLOCK_SIZE, 0.22, BLOCK_SIZE), sidewalkMat);
+        pad.position.set(bx, 0.11, bz);
+        pad.receiveShadow = true;
+        scene.add(pad);
+
+        // Center block (0,0) is a lush city park; others have inner concrete courtyards
+        const innerMat = (ix === 1 && iz === 1) ? lawnMat : new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
+        const inner = new THREE.Mesh(new THREE.BoxGeometry(BLOCK_SIZE - 5, 0.04, BLOCK_SIZE - 5), innerMat);
+        inner.position.set(bx, 0.23, bz);
+        inner.receiveShadow = true;
+        scene.add(inner);
+      });
+    });
+
+    // Outer perimeter curb wall
     const wallMat = new THREE.MeshLambertMaterial({ color: 0xf87171 });
-    const walls = [
-      [0, 1, -ARENA, ARENA * 2, 2, 1.5],
-      [0, 1, ARENA, ARENA * 2, 2, 1.5],
-      [-ARENA, 1, 0, 1.5, 2, ARENA * 2],
-      [ARENA, 1, 0, 1.5, 2, ARENA * 2],
-    ];
-    walls.forEach(([x, y, z, w, h, d]) => {
+    [
+      [0, 1.2, -ARENA, ARENA * 2 + 2, 2.4, 2],
+      [0, 1.2, ARENA, ARENA * 2 + 2, 2.4, 2],
+      [-ARENA, 1.2, 0, 2, 2.4, ARENA * 2 + 2],
+      [ARENA, 1.2, 0, 2, 2.4, ARENA * 2 + 2],
+    ].forEach(([x, y, z, w, h, d]) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
       m.position.set(x, y, z);
       scene.add(m);
     });
 
-    // State
+    // Procedural Window Texture for Skyscrapers & Houses
+    function makeBuildingTexture(baseHex, cols, rows) {
+      const cv = document.createElement("canvas");
+      cv.width = 128; cv.height = 256;
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = baseHex;
+      ctx.fillRect(0, 0, 128, 256);
+
+      const padX = 12, padY = 14;
+      const cellW = (128 - padX * 2) / cols;
+      const cellH = (256 - padY * 2) / rows;
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          ctx.fillStyle = Math.random() > 0.28 ? "#bae6fd" : "#fef08a";
+          ctx.fillRect(padX + c * cellW + 3, padY + r * cellH + 3, cellW - 6, cellH - 6);
+        }
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.magFilter = THREE.NearestFilter;
+      return tex;
+    }
+
+    // --- 3D Multi-Part Prop Builders ---
+    function buildPerson(shirtColor) {
+      const g = new THREE.Group();
+      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 0.24), new THREE.MeshLambertMaterial({ color: 0x1e3a8a }));
+      legs.position.y = 0.225;
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.45, 0.26), new THREE.MeshLambertMaterial({ color: shirtColor }));
+      torso.position.y = 0.675;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshLambertMaterial({ color: 0xfed7aa }));
+      head.position.y = 1.08;
+      g.add(legs, torso, head);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    }
+
+    function buildCar(colorHex, isBus = false) {
+      const g = new THREE.Group();
+      const len = isBus ? 3.8 : 2.3;
+      const bodyH = isBus ? 1.15 : 0.55;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.25, bodyH, len), new THREE.MeshLambertMaterial({ color: colorHex }));
+      body.position.y = 0.25 + bodyH / 2;
+      g.add(body);
+
+      if (!isBus) {
+        const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.48, 1.2), new THREE.MeshLambertMaterial({ color: 0xe0f2fe }));
+        cabin.position.set(0, 0.25 + bodyH + 0.22, -0.1);
+        g.add(cabin);
+      }
+
+      const wheelMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+      const wz = isBus ? 1.2 : 0.72;
+      [[-0.62, wz], [0.62, wz], [-0.62, -wz], [0.62, -wz]].forEach(([wx, zpos]) => {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.16, 10), wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx, 0.24, zpos);
+        g.add(w);
+      });
+
+      const hlMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+      [-0.4, 0.4].forEach((hx) => {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.08), hlMat);
+        hl.position.set(hx, 0.48, len / 2 + 0.02);
+        g.add(hl);
+      });
+
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    }
+
+    function buildTree() {
+      const g = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 1.1, 8), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+      trunk.position.y = 0.55;
+      const crown1 = new THREE.Mesh(new THREE.ConeGeometry(1.05, 1.7, 8), new THREE.MeshLambertMaterial({ color: 0x16a34a }));
+      crown1.position.y = 1.65;
+      const crown2 = new THREE.Mesh(new THREE.ConeGeometry(0.8, 1.3, 8), new THREE.MeshLambertMaterial({ color: 0x22c55e }));
+      crown2.position.y = 2.45;
+      g.add(trunk, crown1, crown2);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    }
+
+    function buildBench() {
+      const g = new THREE.Group();
+      const wood = new THREE.MeshLambertMaterial({ color: 0xb45309 });
+      const iron = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 0.55), wood);
+      seat.position.y = 0.42;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.45, 0.1), wood);
+      back.position.set(0, 0.68, -0.22);
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.42, 0.5), iron);
+      legL.position.set(-0.6, 0.21, 0);
+      const legR = legL.clone();
+      legR.position.x = 0.6;
+      g.add(seat, back, legL, legR);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    }
+
+    function buildLampOrHydrant(isHydrant) {
+      const g = new THREE.Group();
+      if (isHydrant) {
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.24, 0.65, 10), new THREE.MeshLambertMaterial({ color: 0xef4444 }));
+        body.position.y = 0.325;
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), new THREE.MeshLambertMaterial({ color: 0xfacc15 }));
+        cap.position.y = 0.65;
+        g.add(body, cap);
+      } else {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.2, 8), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+        pole.position.y = 1.6;
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+        bulb.position.y = 3.25;
+        g.add(pole, bulb);
+      }
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return g;
+    }
+
+    function buildHouse() {
+      const g = new THREE.Group();
+      const wallColors = ["#fef3c7", "#fce7f3", "#e0f2fe", "#ede9fe"];
+      const wallHex = wallColors[Math.floor(Math.random() * wallColors.length)];
+      const wallMat = new THREE.MeshLambertMaterial({ map: makeBuildingTexture(wallHex, 2, 2), transparent: true, opacity: 1 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(3.8, 2.8, 3.8), wallMat);
+      base.position.y = 1.4;
+      const roofMat = new THREE.MeshLambertMaterial({ color: 0xdc2626, transparent: true, opacity: 1 });
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.6, 4), roofMat);
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = 3.6;
+      g.add(base, roof);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return { mesh: g, mats: [wallMat, roofMat], halfW: 2.2, halfD: 2.2 };
+    }
+
+    function buildSkyscraper() {
+      const g = new THREE.Group();
+      const palette = ["#64748b", "#475569", "#0284c7", "#4f46e5", "#0d9488"];
+      const hex = palette[Math.floor(Math.random() * palette.length)];
+      const h = 8.5 + Math.random() * 5.5;
+      const w = 4.8 + Math.random() * 1.4;
+      const d = 4.8 + Math.random() * 1.4;
+      const rows = Math.floor(h / 1.5);
+      const wallMat = new THREE.MeshLambertMaterial({ map: makeBuildingTexture(hex, 3, rows), transparent: true, opacity: 1 });
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+      tower.position.y = h / 2;
+
+      const roofMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8, transparent: true, opacity: 1 });
+      const ac = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.7, 1.4), roofMat);
+      ac.position.set(0.6, h + 0.35, -0.5);
+      g.add(tower, ac);
+      g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+      return { mesh: g, mats: [wallMat, roofMat], h, halfW: w / 2, halfD: d / 2 };
+    }
+
+    // Game State
     let gameMode = "easy";
     let playerColor = "#ec4899";
     let running = false;
     let timeLeft = 120;
     let props = [];
+    let buildings = [];
     let holes = [];
 
-    const BOT_NAMES = ["Sunny", "Pip", "Milo", "Bella", "Coco", "Ziggy"];
-    const BOT_COLORS = ["#06b6d4", "#f97316", "#84cc16", "#a855f7", "#eab308", "#ef4444"];
+    const BOT_NAMES = ["Sunny", "Pip", "Milo", "Bella", "Coco"];
+    const BOT_COLORS = ["#06b6d4", "#f97316", "#84cc16", "#a855f7", "#eab308"];
+    const SHIRT_COLORS = [0xef4444, 0x3b82f6, 0xfacc15, 0xec4899, 0x10b981, 0x8b5cf6];
+    const CAR_COLORS = [0xef4444, 0x3b82f6, 0xfacc15, 0x10b981, 0xf97316, 0xec4899];
 
     function createHoleMesh(colorHex) {
       const group = new THREE.Group();
       const rim = new THREE.Mesh(
-        new THREE.RingGeometry(0.88, 1.12, 36),
+        new THREE.RingGeometry(0.86, 1.12, 40),
         new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide })
       );
       rim.rotation.x = -Math.PI / 2;
-      rim.position.y = 0.05;
+      rim.position.y = 0.26;
 
       const pit = new THREE.Mesh(
-        new THREE.CircleGeometry(0.9, 36),
-        new THREE.MeshBasicMaterial({ color: 0x090d16 })
+        new THREE.CircleGeometry(0.88, 40),
+        new THREE.MeshBasicMaterial({ color: 0x050811 })
       );
       pit.rotation.x = -Math.PI / 2;
-      pit.position.y = 0.06;
+      pit.position.y = 0.27;
 
       group.add(rim, pit);
       scene.add(group);
       return group;
     }
 
+    function addProp(obj) {
+      scene.add(obj.mesh);
+      props.push(obj);
+    }
+
     function spawnCity() {
       props.forEach((p) => scene.remove(p.mesh));
       props = [];
+      buildings = [];
 
-      const tiers = [
-        // Tier 1: Tiny items (cones, hydrants, bushes)
-        { count: 110, minR: 0.45, w: 0.55, h: 0.85, d: 0.55, pts: 1, colors: [0xf97316, 0xef4444, 0x22c55e, 0xfacc15] },
-        // Tier 2: Medium items (cars, trees, benches)
-        { count: 65, minR: 1.15, w: 1.4, h: 1.3, d: 2.2, pts: 4, colors: [0x3b82f6, 0xec4899, 0x14b8a6, 0xf59e0b, 0x16a34a] },
-        // Tier 3: Houses & shops
-        { count: 34, minR: 2.3, w: 3.4, h: 3.6, d: 3.4, pts: 12, colors: [0xfde68a, 0xfecdd3, 0xbae6fd, 0xddd6fe] },
-        // Tier 4: Tall towers
-        { count: 16, minR: 3.8, w: 4.8, h: 9.5, d: 4.8, pts: 30, colors: [0x94a3b8, 0x64748b, 0x38bdf8, 0x818cf8] },
-      ];
+      // 1. Buildings on outer 8 city blocks + secret people standing INSIDE buildings!
+      BLOCK_CENTERS.forEach((bx, ix) => {
+        BLOCK_CENTERS.forEach((bz, iz) => {
+          if (ix === 1 && iz === 1) {
+            // Center Park: trees, benches, and parkgoers
+            for (let t = 0; t < 12; t++) {
+              const tx = bx + (Math.random() - 0.5) * 20;
+              const tz = bz + (Math.random() - 0.5) * 20;
+              const tm = buildTree();
+              tm.position.set(tx, 0.24, tz);
+              addProp({ mesh: tm, x: tx, z: tz, yBase: 0.24, h: 3.1, minR: 1.15, pts: 4, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+            }
+            for (let b = 0; b < 6; b++) {
+              const px = bx + (Math.random() - 0.5) * 18;
+              const pz = bz + (Math.random() - 0.5) * 18;
+              const bm = buildBench();
+              bm.position.set(px, 0.24, pz);
+              bm.rotation.y = Math.random() * Math.PI;
+              addProp({ mesh: bm, x: px, z: pz, yBase: 0.24, h: 1.0, minR: 0.9, pts: 3, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+            }
+            return;
+          }
 
-      tiers.forEach((t) => {
-        for (let i = 0; i < t.count; i++) {
-          const x = (Math.random() * 2 - 1) * (ARENA - 5);
-          const z = (Math.random() * 2 - 1) * (ARENA - 5);
-          const color = t.colors[Math.floor(Math.random() * t.colors.length)];
-          const mesh = new THREE.Mesh(
-            new THREE.BoxGeometry(t.w, t.h, t.d),
-            new THREE.MeshLambertMaterial({ color })
-          );
-          mesh.position.set(x, t.h / 2, z);
-          mesh.rotation.y = Math.random() * Math.PI;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          scene.add(mesh);
-          props.push({
-            mesh, x, z, h: t.h, minR: t.minR, pts: t.pts,
-            falling: false, fallTimer: 0, swallowedBy: null
+          // Place 2 buildings per block (1 skyscraper + 1 house or 2 skyscrapers)
+          const spots = [[-6.2, -5.5], [6.2, 5.5]];
+          spots.forEach(([ox, oz], idx) => {
+            const x = bx + ox;
+            const z = bz + oz;
+            const isTower = idx === 0 || Math.random() > 0.35;
+
+            if (isTower) {
+              const b = buildSkyscraper();
+              b.mesh.position.set(x, 0.22, z);
+              const entry = {
+                mesh: b.mesh, x, z, yBase: 0.22, h: b.h, minR: 3.7, pts: 32,
+                kind: "building", mats: b.mats, halfW: b.halfW, halfD: b.halfD,
+                falling: false, fallTimer: 0, swallowedBy: null
+              };
+              addProp(entry);
+              buildings.push(entry);
+
+              // Hide 2 people INSIDE the skyscraper (visible when building goes X-ray transparent!)
+              for (let p = 0; p < 2; p++) {
+                const ixOff = (Math.random() - 0.5) * 2.4;
+                const izOff = (Math.random() - 0.5) * 2.4;
+                const pm = buildPerson(SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)]);
+                pm.position.set(x + ixOff, 0.24, z + izOff);
+                addProp({
+                  mesh: pm, x: x + ixOff, z: z + izOff, yBase: 0.24, h: 1.25, minR: 0.55, pts: 3,
+                  kind: "indoor_person", walkTimer: Math.random() * 2, dirX: 0, dirZ: 0,
+                  falling: false, fallTimer: 0, swallowedBy: null
+                });
+              }
+            } else {
+              const hObj = buildHouse();
+              hObj.mesh.position.set(x, 0.22, z);
+              const entry = {
+                mesh: hObj.mesh, x, z, yBase: 0.22, h: 4.4, minR: 2.35, pts: 14,
+                kind: "building", mats: hObj.mats, halfW: hObj.halfW, halfD: hObj.halfD,
+                falling: false, fallTimer: 0, swallowedBy: null
+              };
+              addProp(entry);
+              buildings.push(entry);
+            }
           });
-        }
+
+          // Sidewalk props around block edges (trees, streetlamps, hydrants, benches)
+          const edgeOffsets = [
+            [-12.2, -8], [12.2, 8], [-8, 12.2], [8, -12.2], [-12.2, 7], [12.2, -7]
+          ];
+          edgeOffsets.forEach(([ex, ez], k) => {
+            const px = bx + ex;
+            const pz = bz + ez;
+            if (k % 3 === 0) {
+              const tm = buildTree();
+              tm.position.set(px, 0.22, pz);
+              addProp({ mesh: tm, x: px, z: pz, yBase: 0.22, h: 3.1, minR: 1.15, pts: 4, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+            } else if (k % 3 === 1) {
+              const lm = buildLampOrHydrant(false);
+              lm.position.set(px, 0.22, pz);
+              addProp({ mesh: lm, x: px, z: pz, yBase: 0.22, h: 3.4, minR: 0.75, pts: 2, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+            } else {
+              const hm = buildLampOrHydrant(true);
+              hm.position.set(px, 0.22, pz);
+              addProp({ mesh: hm, x: px, z: pz, yBase: 0.22, h: 0.85, minR: 0.45, pts: 1, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+            }
+          });
+        });
       });
+
+      // 2. Walking Pedestrians on sidewalks
+      for (let i = 0; i < 42; i++) {
+        const bx = BLOCK_CENTERS[Math.floor(Math.random() * 3)];
+        const bz = BLOCK_CENTERS[Math.floor(Math.random() * 3)];
+        const side = Math.floor(Math.random() * 4);
+        const offset = (Math.random() - 0.5) * 24;
+        const px = bx + (side === 0 ? -12.5 : side === 1 ? 12.5 : offset);
+        const pz = bz + (side === 2 ? -12.5 : side === 3 ? 12.5 : offset);
+        const pm = buildPerson(SHIRT_COLORS[i % SHIRT_COLORS.length]);
+        pm.position.set(px, 0.22, pz);
+        const ang = Math.random() * Math.PI * 2;
+        addProp({
+          mesh: pm, x: px, z: pz, yBase: 0.22, h: 1.25, minR: 0.5, pts: 2,
+          kind: "pedestrian", walkTimer: Math.random() * 3,
+          dirX: Math.cos(ang), dirZ: Math.sin(ang),
+          falling: false, fallTimer: 0, swallowedBy: null
+        });
+      }
+
+      // 3. Driving Cars & Buses along road lanes
+      for (let i = 0; i < 24; i++) {
+        const horiz = i % 2 === 0;
+        const roadC = ROAD_COORDS[i % ROAD_COORDS.length];
+        const dir = (i % 4 < 2) ? 1 : -1;
+        const laneOffset = dir * 1.8;
+        const posAlong = (Math.random() * 2 - 1) * (ARENA - 8);
+        const cx = horiz ? posAlong : roadC + laneOffset;
+        const cz = horiz ? roadC - laneOffset : posAlong;
+        const isBus = i % 5 === 0;
+        const cm = buildCar(isBus ? 0xfacc15 : CAR_COLORS[i % CAR_COLORS.length], isBus);
+        cm.position.set(cx, 0.03, cz);
+        cm.rotation.y = horiz ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
+        addProp({
+          mesh: cm, x: cx, z: cz, yBase: 0.03, h: isBus ? 1.5 : 1.1,
+          minR: isBus ? 1.85 : 1.25, pts: isBus ? 8 : 5,
+          kind: "car", horiz, dir, speed: (isBus ? 5.2 : 7.5) + Math.random() * 2,
+          falling: false, fallTimer: 0, swallowedBy: null
+        });
+      }
     }
 
     function resetMatch() {
@@ -232,33 +542,31 @@
       holes = [];
       spawnCity();
 
-      // Player
+      // Start player on the main intersection near the center park
       holes.push({
         name: "You",
         isPlayer: true,
-        x: 0, z: 0,
-        vx: 0, vz: 0,
-        radius: 1.15,
+        x: -18, z: 18,
+        radius: 1.1,
         score: 0,
         mesh: createHoleMesh(playerColor),
         aiTimer: 0, aiDirX: 0, aiDirZ: 0
       });
 
       if (gameMode === "easy") {
+        const spawns = [[18, -18], [-54, -18], [54, 18], [-18, -54], [18, 54]];
         for (let i = 0; i < 5; i++) {
-          const angle = (i / 5) * Math.PI * 2;
           holes.push({
             name: BOT_NAMES[i],
             isPlayer: false,
-            x: Math.cos(angle) * 28,
-            z: Math.sin(angle) * 28,
-            vx: 0, vz: 0,
-            radius: 1.1,
+            x: spawns[i][0],
+            z: spawns[i][1],
+            radius: 1.05,
             score: 0,
             mesh: createHoleMesh(BOT_COLORS[i]),
             aiTimer: Math.random() * 2,
-            aiDirX: Math.cos(angle + 1),
-            aiDirZ: Math.sin(angle + 1),
+            aiDirX: 1,
+            aiDirZ: 0,
           });
         }
       }
@@ -307,7 +615,6 @@
       inputVec = { x: 0, z: 0 };
     });
 
-    // UI Controls
     document.querySelectorAll(".mode-btn").forEach((b) => {
       b.addEventListener("click", () => {
         document.querySelectorAll(".mode-btn").forEach((x) => x.classList.remove("active"));
@@ -361,7 +668,7 @@
           }
         }
 
-        // Move holes
+        // Move player & easy bots
         holes.forEach((h) => {
           let dirX = 0, dirZ = 0;
           if (h.isPlayer) {
@@ -374,12 +681,11 @@
             const len = Math.hypot(dirX, dirZ);
             if (len > 1) { dirX /= len; dirZ /= len; }
           } else {
-            // Easy friendly bot AI: wanders toward nearby edible props, never hunts player
             h.aiTimer -= dt;
             if (h.aiTimer <= 0) {
-              h.aiTimer = 1.4 + Math.random() * 1.6;
-              let best = null, bestD = 32;
-              for (let i = 0; i < props.length; i += 3) {
+              h.aiTimer = 1.4 + Math.random() * 1.5;
+              let best = null, bestD = 34;
+              for (let i = 0; i < props.length; i += 2) {
                 const p = props[i];
                 if (!p.falling && p.minR <= h.radius * 0.92) {
                   const d = Math.hypot(p.x - h.x, p.z - h.z);
@@ -387,7 +693,7 @@
                 }
               }
               if (best) {
-                const ang = Math.atan2(best.z - h.z, best.x - h.x) + (Math.random() - 0.5) * 0.4;
+                const ang = Math.atan2(best.z - h.z, best.x - h.x) + (Math.random() - 0.5) * 0.35;
                 h.aiDirX = Math.cos(ang);
                 h.aiDirZ = Math.sin(ang);
               } else {
@@ -400,50 +706,94 @@
             dirZ = h.aiDirZ;
           }
 
-          // Bots move slightly slower (0.72x) so kids can easily outpace them
-          const baseSpeed = (11 + Math.sqrt(h.radius) * 1.4) * (h.isPlayer ? 1.0 : 0.72);
+          const baseSpeed = (11.5 + Math.sqrt(h.radius) * 1.4) * (h.isPlayer ? 1.0 : 0.72);
           h.x = THREE.MathUtils.clamp(h.x + dirX * baseSpeed * dt, -ARENA + h.radius, ARENA - h.radius);
           h.z = THREE.MathUtils.clamp(h.z + dirZ * baseSpeed * dt, -ARENA + h.radius, ARENA - h.radius);
           h.mesh.position.set(h.x, 0, h.z);
           h.mesh.scale.set(h.radius, 1, h.radius);
         });
 
-        // Hole-vs-hole swallowing (only if 25% larger)
+        // Hole-vs-hole swallowing
         for (let i = 0; i < holes.length; i++) {
           for (let j = 0; j < holes.length; j++) {
             if (i === j) continue;
             const big = holes[i], small = holes[j];
-            if (big.radius > small.radius * 1.25) {
-              if (Math.hypot(big.x - small.x, big.z - small.z) < big.radius * 0.65) {
-                big.score += 15;
-                big.radius = Math.min(9.5, big.radius + 0.25);
-                // Respawn swallowed hole safely away
-                small.x = (Math.random() * 2 - 1) * (ARENA - 12);
-                small.z = (Math.random() * 2 - 1) * (ARENA - 12);
-                small.radius = Math.max(1.1, small.radius * 0.85);
-              }
+            if (big.radius > small.radius * 1.25 && Math.hypot(big.x - small.x, big.z - small.z) < big.radius * 0.65) {
+              big.score += 15;
+              big.radius = Math.min(9.5, big.radius + 0.25);
+              small.x = (Math.random() * 2 - 1) * (ARENA - 14);
+              small.z = (Math.random() * 2 - 1) * (ARENA - 14);
+              small.radius = Math.max(1.05, small.radius * 0.85);
             }
           }
         }
 
-        // Prop ingestion
+        const player = holes[0];
+
+        // X-Ray Building Transparency when player is near or behind any building
+        buildings.forEach((b) => {
+          if (b.falling) return;
+          const nearX = Math.abs(player.x - b.x) < b.halfW + player.radius + 2.2;
+          const nearZ = (player.z - b.z) > -(b.halfD + player.radius + 6.5) && (player.z - b.z) < (b.halfD + player.radius + 2.0);
+          const targetOp = (nearX && nearZ) ? 0.26 : 1.0;
+          b.mats.forEach((m) => {
+            m.opacity = THREE.MathUtils.lerp(m.opacity, targetOp, 0.18);
+          });
+        });
+
+        // Update moving cars, pedestrians, and swallowing physics
         for (let i = props.length - 1; i >= 0; i--) {
           const p = props[i];
           if (!p.falling) {
+            if (p.kind === "car") {
+              if (p.horiz) {
+                p.x += p.dir * p.speed * dt;
+                if (p.x > ARENA - 3) p.x = -ARENA + 3;
+                if (p.x < -ARENA + 3) p.x = ARENA - 3;
+              } else {
+                p.z += p.dir * p.speed * dt;
+                if (p.z > ARENA - 3) p.z = -ARENA + 3;
+                if (p.z < -ARENA + 3) p.z = ARENA - 3;
+              }
+              p.mesh.position.set(p.x, p.yBase, p.z);
+            } else if (p.kind === "pedestrian") {
+              p.walkTimer -= dt;
+              // Flee slightly if a hole gets close
+              const dPlayer = Math.hypot(p.x - player.x, p.z - player.z);
+              let spd = 2.1;
+              if (dPlayer < player.radius + 4.5) {
+                const away = Math.atan2(p.z - player.z, p.x - player.x);
+                p.dirX = Math.cos(away);
+                p.dirZ = Math.sin(away);
+                spd = 3.8;
+              } else if (p.walkTimer <= 0) {
+                p.walkTimer = 1.5 + Math.random() * 2.5;
+                const ang = Math.random() * Math.PI * 2;
+                p.dirX = Math.cos(ang);
+                p.dirZ = Math.sin(ang);
+              }
+              p.x = THREE.MathUtils.clamp(p.x + p.dirX * spd * dt, -ARENA + 3, ARENA - 3);
+              p.z = THREE.MathUtils.clamp(p.z + p.dirZ * spd * dt, -ARENA + 3, ARENA - 3);
+              p.mesh.position.set(p.x, p.yBase + Math.abs(Math.sin(now * 0.012 + i)) * 0.08, p.z);
+              p.mesh.rotation.y = Math.atan2(p.dirX, p.dirZ);
+            }
+
+            // Check if any hole swallows this prop
             for (let j = 0; j < holes.length; j++) {
               const h = holes[j];
               if (h.radius >= p.minR && Math.hypot(h.x - p.x, h.z - p.z) < h.radius * 0.85) {
                 p.falling = true;
                 p.swallowedBy = h;
+                if (p.mats) p.mats.forEach((m) => (m.opacity = 0.85));
                 break;
               }
             }
           } else {
             p.fallTimer += dt * 3.2;
-            p.mesh.position.x = THREE.MathUtils.lerp(p.mesh.position.x, p.swallowedBy.x, 0.2);
-            p.mesh.position.z = THREE.MathUtils.lerp(p.mesh.position.z, p.swallowedBy.z, 0.2);
+            p.mesh.position.x = THREE.MathUtils.lerp(p.mesh.position.x, p.swallowedBy.x, 0.22);
+            p.mesh.position.z = THREE.MathUtils.lerp(p.mesh.position.z, p.swallowedBy.z, 0.22);
             p.mesh.position.y -= (p.h + 2) * dt * 2.5;
-            p.mesh.rotation.x += dt * 4;
+            p.mesh.rotation.x += dt * 3.8;
             if (p.fallTimer >= 1) {
               const h = p.swallowedBy;
               h.score += p.pts;
@@ -454,28 +804,23 @@
           }
         }
 
-        // Respawn small props in Zen mode so city never runs dry
-        if (gameMode === "zen" && props.length < 90) {
+        if (gameMode === "zen" && props.length < 75) {
           spawnCity();
         }
 
-        // Camera smoothly zooms out as player grows
-        const player = holes[0];
-        const camDist = 16 + player.radius * 4.8;
-        const camHeight = 19 + player.radius * 5.6;
+        // Smooth camera tracking
+        const camDist = 17 + player.radius * 4.8;
+        const camHeight = 20 + player.radius * 5.6;
         camera.position.lerp(new THREE.Vector3(player.x, camHeight, player.z + camDist), 0.12);
         camera.lookAt(player.x, 0, player.z - 1);
 
-        // Update HUD
+        // HUD
         scorePill.textContent = `Score: ${player.score}`;
         if (gameMode === "zen") {
           timerPill.textContent = "Zen Mode";
           leaderboard.style.display = "none";
         } else {
-          timerPill.style.display = "block";
-          const mins = Math.floor(timeLeft / 60);
-          const secs = String(Math.floor(timeLeft % 60)).padStart(2, "0");
-          timerPill.textContent = `${mins}:${secs}`;
+          timerPill.textContent = `${Math.floor(timeLeft / 60)}:${String(Math.floor(timeLeft % 60)).padStart(2, "0")}`;
           leaderboard.style.display = "block";
           const top = [...holes].sort((a, b) => b.score - a.score);
           leaderboard.innerHTML = top
