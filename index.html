@@ -135,7 +135,7 @@
     const ARENA = 76;
     const ROAD_COORDS = [-54, -18, 18, 54];
     const BLOCK_CENTERS = [-36, 0, 36];
-    const BLOCK_SIZE = 28; // leaves 8-unit wide roads between blocks
+    const BLOCK_SIZE = 28;
 
     // Base grass ground
     const ground = new THREE.Mesh(
@@ -184,7 +184,6 @@
         pad.receiveShadow = true;
         scene.add(pad);
 
-        // Center block (0,0) is a lush city park; others have inner concrete courtyards
         const innerMat = (ix === 1 && iz === 1) ? lawnMat : new THREE.MeshLambertMaterial({ color: 0xcbd5e1 });
         const inner = new THREE.Mesh(new THREE.BoxGeometry(BLOCK_SIZE - 5, 0.04, BLOCK_SIZE - 5), innerMat);
         inner.position.set(bx, 0.23, bz);
@@ -231,12 +230,12 @@
     // --- 3D Multi-Part Prop Builders ---
     function buildPerson(shirtColor) {
       const g = new THREE.Group();
-      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.45, 0.24), new THREE.MeshLambertMaterial({ color: 0x1e3a8a }));
-      legs.position.y = 0.225;
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.45, 0.26), new THREE.MeshLambertMaterial({ color: shirtColor }));
-      torso.position.y = 0.675;
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshLambertMaterial({ color: 0xfed7aa }));
-      head.position.y = 1.08;
+      const legs = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.55, 0.32), new THREE.MeshLambertMaterial({ color: 0x1e3a8a }));
+      legs.position.y = 0.275;
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.58, 0.34), new THREE.MeshLambertMaterial({ color: shirtColor }));
+      torso.position.y = 0.84;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), new THREE.MeshLambertMaterial({ color: 0xfed7aa }));
+      head.position.y = 1.34;
       g.add(legs, torso, head);
       g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       return g;
@@ -406,11 +405,10 @@
       props = [];
       buildings = [];
 
-      // 1. Buildings on outer 8 city blocks + secret people standing INSIDE buildings!
+      // 1. Buildings on outer 8 city blocks + secret people standing INSIDE buildings
       BLOCK_CENTERS.forEach((bx, ix) => {
         BLOCK_CENTERS.forEach((bz, iz) => {
           if (ix === 1 && iz === 1) {
-            // Center Park: trees, benches, and parkgoers
             for (let t = 0; t < 12; t++) {
               const tx = bx + (Math.random() - 0.5) * 20;
               const tz = bz + (Math.random() - 0.5) * 20;
@@ -429,7 +427,6 @@
             return;
           }
 
-          // Place 2 buildings per block (1 skyscraper + 1 house or 2 skyscrapers)
           const spots = [[-6.2, -5.5], [6.2, 5.5]];
           spots.forEach(([ox, oz], idx) => {
             const x = bx + ox;
@@ -447,14 +444,13 @@
               addProp(entry);
               buildings.push(entry);
 
-              // Hide 2 people INSIDE the skyscraper (visible when building goes X-ray transparent!)
               for (let p = 0; p < 2; p++) {
                 const ixOff = (Math.random() - 0.5) * 2.4;
                 const izOff = (Math.random() - 0.5) * 2.4;
                 const pm = buildPerson(SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)]);
                 pm.position.set(x + ixOff, 0.24, z + izOff);
                 addProp({
-                  mesh: pm, x: x + ixOff, z: z + izOff, yBase: 0.24, h: 1.25, minR: 0.55, pts: 3,
+                  mesh: pm, x: x + ixOff, z: z + izOff, yBase: 0.24, h: 1.55, minR: 0.55, pts: 3,
                   kind: "indoor_person", walkTimer: Math.random() * 2, dirX: 0, dirZ: 0,
                   falling: false, fallTimer: 0, swallowedBy: null
                 });
@@ -472,7 +468,6 @@
             }
           });
 
-          // Sidewalk props around block edges (trees, streetlamps, hydrants, benches)
           const edgeOffsets = [
             [-12.2, -8], [12.2, 8], [-8, 12.2], [8, -12.2], [-12.2, 7], [12.2, -7]
           ];
@@ -496,27 +491,33 @@
         });
       });
 
-      // 2. Walking Pedestrians on sidewalks
-      for (let i = 0; i < 42; i++) {
-        const bx = BLOCK_CENTERS[Math.floor(Math.random() * 3)];
-        const bz = BLOCK_CENTERS[Math.floor(Math.random() * 3)];
-        const side = Math.floor(Math.random() * 4);
-        const offset = (Math.random() - 0.5) * 24;
-        const px = bx + (side === 0 ? -12.5 : side === 1 ? 12.5 : offset);
-        const pz = bz + (side === 2 ? -12.5 : side === 3 ? 12.5 : offset);
+      // 2. Walking Pedestrians on sidewalks (65 total, including 10 near player start)
+      for (let i = 0; i < 65; i++) {
+        let px, pz;
+        if (i < 10) {
+          px = -18 + (Math.random() - 0.5) * 26;
+          pz = 18 + (Math.random() - 0.5) * 26;
+        } else {
+          const bx = BLOCK_CENTERS[Math.floor(Math.random() * 3)];
+          const bz = BLOCK_CENTERS[Math.floor(Math.random() * 3)];
+          const side = Math.floor(Math.random() * 4);
+          const offset = (Math.random() - 0.5) * 24;
+          px = bx + (side === 0 ? -12.5 : side === 1 ? 12.5 : offset);
+          pz = bz + (side === 2 ? -12.5 : side === 3 ? 12.5 : offset);
+        }
         const pm = buildPerson(SHIRT_COLORS[i % SHIRT_COLORS.length]);
         pm.position.set(px, 0.22, pz);
         const ang = Math.random() * Math.PI * 2;
         addProp({
-          mesh: pm, x: px, z: pz, yBase: 0.22, h: 1.25, minR: 0.5, pts: 2,
+          mesh: pm, x: px, z: pz, yBase: 0.22, h: 1.55, minR: 0.5, pts: 2,
           kind: "pedestrian", walkTimer: Math.random() * 3,
           dirX: Math.cos(ang), dirZ: Math.sin(ang),
           falling: false, fallTimer: 0, swallowedBy: null
         });
       }
 
-      // 3. Driving Cars & Buses along road lanes
-      for (let i = 0; i < 24; i++) {
+      // 3. Driving Cars & Buses along road lanes (40 vehicles)
+      for (let i = 0; i < 40; i++) {
         const horiz = i % 2 === 0;
         const roadC = ROAD_COORDS[i % ROAD_COORDS.length];
         const dir = (i % 4 < 2) ? 1 : -1;
@@ -531,7 +532,7 @@
         addProp({
           mesh: cm, x: cx, z: cz, yBase: 0.03, h: isBus ? 1.5 : 1.1,
           minR: isBus ? 1.85 : 1.25, pts: isBus ? 8 : 5,
-          kind: "car", horiz, dir, speed: (isBus ? 5.2 : 7.5) + Math.random() * 2,
+          kind: "car", horiz, dir, speed: (isBus ? 6.0 : 8.5) + Math.random() * 2.5,
           falling: false, fallTimer: 0, swallowedBy: null
         });
       }
@@ -542,7 +543,6 @@
       holes = [];
       spawnCity();
 
-      // Start player on the main intersection near the center park
       holes.push({
         name: "You",
         isPlayer: true,
@@ -758,7 +758,6 @@
               p.mesh.position.set(p.x, p.yBase, p.z);
             } else if (p.kind === "pedestrian") {
               p.walkTimer -= dt;
-              // Flee slightly if a hole gets close
               const dPlayer = Math.hypot(p.x - player.x, p.z - player.z);
               let spd = 2.1;
               if (dPlayer < player.radius + 4.5) {
@@ -778,7 +777,6 @@
               p.mesh.rotation.y = Math.atan2(p.dirX, p.dirZ);
             }
 
-            // Check if any hole swallows this prop
             for (let j = 0; j < holes.length; j++) {
               const h = holes[j];
               if (h.radius >= p.minR && Math.hypot(h.x - p.x, h.z - p.z) < h.radius * 0.85) {
@@ -808,13 +806,11 @@
           spawnCity();
         }
 
-        // Smooth camera tracking
         const camDist = 17 + player.radius * 4.8;
         const camHeight = 20 + player.radius * 5.6;
         camera.position.lerp(new THREE.Vector3(player.x, camHeight, player.z + camDist), 0.12);
         camera.lookAt(player.x, 0, player.z - 1);
 
-        // HUD
         scorePill.textContent = `Score: ${player.score}`;
         if (gameMode === "zen") {
           timerPill.textContent = "Zen Mode";
