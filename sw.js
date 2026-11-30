@@ -1,4 +1,4 @@
-const CACHE = "city-hole-v1";
+const CACHE = "city-hole-v2";
 const ASSETS = [
   "./",
   "./index.html",
