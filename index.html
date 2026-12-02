@@ -236,6 +236,7 @@
     const ROAD_COORDS = [-54, -18, 18, 54];
     const BLOCK_CENTERS = [-36, 0, 36];
     const BLOCK_SIZE = 28;
+    const ZEN_RESPAWN_DELAY = 120; // 2 minutes per swallowed item
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(ARENA * 2.6, ARENA * 2.6),
@@ -463,6 +464,7 @@
     let props = [];
     let buildings = [];
     let holes = [];
+    let respawnQueue = []; // Exact 1-to-1 timed return queue for Zen mode
 
     const BOT_NAMES = ["Sunny", "Pip", "Milo", "Bella", "Coco"];
     const BOT_COLORS = ["#06b6d4", "#f97316", "#84cc16", "#a855f7", "#eab308"];
@@ -493,30 +495,105 @@
     function addProp(obj) {
       scene.add(obj.mesh);
       props.push(obj);
+      if (obj.kind === "building") buildings.push(obj);
+    }
+
+    // Spawns a single item from its saved blueprint (used for both initial build & 2-min 1-to-1 respawn)
+    function createPropFromBlueprint(bp, animatePop = false) {
+      let obj = null;
+      if (bp.type === "tree") {
+        const tm = buildTree();
+        tm.position.set(bp.x, bp.yBase, bp.z);
+        obj = { mesh: tm, x: bp.x, z: bp.z, yBase: bp.yBase, h: 3.1, minR: 1.15, pts: 4, kind: "static", bp };
+      } else if (bp.type === "bench") {
+        const bm = buildBench();
+        bm.position.set(bp.x, bp.yBase, bp.z);
+        bm.rotation.y = bp.rotY;
+        obj = { mesh: bm, x: bp.x, z: bp.z, yBase: bp.yBase, h: 1.0, minR: 0.9, pts: 3, kind: "static", bp };
+      } else if (bp.type === "lamp") {
+        const lm = buildLampOrHydrant(false);
+        lm.position.set(bp.x, bp.yBase, bp.z);
+        obj = { mesh: lm, x: bp.x, z: bp.z, yBase: bp.yBase, h: 3.4, minR: 0.75, pts: 2, kind: "static", bp };
+      } else if (bp.type === "hydrant") {
+        const hm = buildLampOrHydrant(true);
+        hm.position.set(bp.x, bp.yBase, bp.z);
+        obj = { mesh: hm, x: bp.x, z: bp.z, yBase: bp.yBase, h: 0.85, minR: 0.45, pts: 1, kind: "static", bp };
+      } else if (bp.type === "skyscraper") {
+        const b = buildSkyscraper();
+        b.mesh.position.set(bp.x, bp.yBase, bp.z);
+        obj = {
+          mesh: b.mesh, x: bp.x, z: bp.z, yBase: bp.yBase, h: b.h, minR: 3.7, pts: 32,
+          kind: "building", mats: b.mats, halfW: b.halfW, halfD: b.halfD, bp
+        };
+      } else if (bp.type === "house") {
+        const hObj = buildHouse();
+        hObj.mesh.position.set(bp.x, bp.yBase, bp.z);
+        obj = {
+          mesh: hObj.mesh, x: bp.x, z: bp.z, yBase: bp.yBase, h: 4.4, minR: 2.35, pts: 14,
+          kind: "building", mats: hObj.mats, halfW: hObj.halfW, halfD: hObj.halfD, bp
+        };
+      } else if (bp.type === "indoor_person") {
+        const pm = buildPerson(bp.shirtColor);
+        pm.position.set(bp.x, bp.yBase, bp.z);
+        obj = {
+          mesh: pm, x: bp.x, z: bp.z, yBase: bp.yBase, h: 1.55, minR: 0.55, pts: 3,
+          kind: "indoor_person", walkTimer: Math.random() * 2, dirX: 0, dirZ: 0, bp
+        };
+      } else if (bp.type === "pedestrian") {
+        const pm = buildPerson(bp.shirtColor);
+        pm.position.set(bp.x, bp.yBase, bp.z);
+        const ang = Math.random() * Math.PI * 2;
+        obj = {
+          mesh: pm, x: bp.x, z: bp.z, yBase: bp.yBase, h: 1.55, minR: 0.5, pts: 2,
+          kind: "pedestrian", walkTimer: Math.random() * 3,
+          dirX: Math.cos(ang), dirZ: Math.sin(ang), bp
+        };
+      } else if (bp.type === "car") {
+        const cm = buildCar(bp.isBus ? 0xfacc15 : bp.carColor, bp.isBus);
+        cm.position.set(bp.x, bp.yBase, bp.z);
+        cm.rotation.y = bp.horiz ? (bp.dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (bp.dir > 0 ? 0 : Math.PI);
+        obj = {
+          mesh: cm, x: bp.x, z: bp.z, yBase: bp.yBase, h: bp.isBus ? 1.5 : 1.1,
+          minR: bp.isBus ? 1.85 : 1.25, pts: bp.isBus ? 8 : 5,
+          kind: "car", horiz: bp.horiz, dir: bp.dir, speed: bp.speed, bp
+        };
+      }
+
+      if (obj) {
+        obj.falling = false;
+        obj.fallTimer = 0;
+        obj.swallowedBy = null;
+        obj.spawnScale = animatePop ? 0.05 : 1;
+        if (animatePop) obj.mesh.scale.setScalar(0.05);
+        addProp(obj);
+      }
     }
 
     function spawnCity() {
       props.forEach((p) => scene.remove(p.mesh));
       props = [];
       buildings = [];
+      respawnQueue = [];
 
       BLOCK_CENTERS.forEach((bx, ix) => {
         BLOCK_CENTERS.forEach((bz, iz) => {
           if (ix === 1 && iz === 1) {
             for (let t = 0; t < 12; t++) {
-              const tx = bx + (Math.random() - 0.5) * 20;
-              const tz = bz + (Math.random() - 0.5) * 20;
-              const tm = buildTree();
-              tm.position.set(tx, 0.24, tz);
-              addProp({ mesh: tm, x: tx, z: tz, yBase: 0.24, h: 3.1, minR: 1.15, pts: 4, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+              createPropFromBlueprint({
+                type: "tree",
+                x: bx + (Math.random() - 0.5) * 20,
+                z: bz + (Math.random() - 0.5) * 20,
+                yBase: 0.24
+              });
             }
             for (let b = 0; b < 6; b++) {
-              const px = bx + (Math.random() - 0.5) * 18;
-              const pz = bz + (Math.random() - 0.5) * 18;
-              const bm = buildBench();
-              bm.position.set(px, 0.24, pz);
-              bm.rotation.y = Math.random() * Math.PI;
-              addProp({ mesh: bm, x: px, z: pz, yBase: 0.24, h: 1.0, minR: 0.9, pts: 3, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+              createPropFromBlueprint({
+                type: "bench",
+                x: bx + (Math.random() - 0.5) * 18,
+                z: bz + (Math.random() - 0.5) * 18,
+                yBase: 0.24,
+                rotY: Math.random() * Math.PI
+              });
             }
             return;
           }
@@ -528,37 +605,18 @@
             const isTower = idx === 0 || Math.random() > 0.35;
 
             if (isTower) {
-              const b = buildSkyscraper();
-              b.mesh.position.set(x, 0.22, z);
-              const entry = {
-                mesh: b.mesh, x, z, yBase: 0.22, h: b.h, minR: 3.7, pts: 32,
-                kind: "building", mats: b.mats, halfW: b.halfW, halfD: b.halfD,
-                falling: false, fallTimer: 0, swallowedBy: null
-              };
-              addProp(entry);
-              buildings.push(entry);
-
+              createPropFromBlueprint({ type: "skyscraper", x, z, yBase: 0.22 });
               for (let p = 0; p < 2; p++) {
-                const ixOff = (Math.random() - 0.5) * 2.4;
-                const izOff = (Math.random() - 0.5) * 2.4;
-                const pm = buildPerson(SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)]);
-                pm.position.set(x + ixOff, 0.24, z + izOff);
-                addProp({
-                  mesh: pm, x: x + ixOff, z: z + izOff, yBase: 0.24, h: 1.55, minR: 0.55, pts: 3,
-                  kind: "indoor_person", walkTimer: Math.random() * 2, dirX: 0, dirZ: 0,
-                  falling: false, fallTimer: 0, swallowedBy: null
+                createPropFromBlueprint({
+                  type: "indoor_person",
+                  x: x + (Math.random() - 0.5) * 2.4,
+                  z: z + (Math.random() - 0.5) * 2.4,
+                  yBase: 0.24,
+                  shirtColor: SHIRT_COLORS[Math.floor(Math.random() * SHIRT_COLORS.length)]
                 });
               }
             } else {
-              const hObj = buildHouse();
-              hObj.mesh.position.set(x, 0.22, z);
-              const entry = {
-                mesh: hObj.mesh, x, z, yBase: 0.22, h: 4.4, minR: 2.35, pts: 14,
-                kind: "building", mats: hObj.mats, halfW: hObj.halfW, halfD: hObj.halfD,
-                falling: false, fallTimer: 0, swallowedBy: null
-              };
-              addProp(entry);
-              buildings.push(entry);
+              createPropFromBlueprint({ type: "house", x, z, yBase: 0.22 });
             }
           });
 
@@ -569,17 +627,11 @@
             const px = bx + ex;
             const pz = bz + ez;
             if (k % 3 === 0) {
-              const tm = buildTree();
-              tm.position.set(px, 0.22, pz);
-              addProp({ mesh: tm, x: px, z: pz, yBase: 0.22, h: 3.1, minR: 1.15, pts: 4, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+              createPropFromBlueprint({ type: "tree", x: px, z: pz, yBase: 0.22 });
             } else if (k % 3 === 1) {
-              const lm = buildLampOrHydrant(false);
-              lm.position.set(px, 0.22, pz);
-              addProp({ mesh: lm, x: px, z: pz, yBase: 0.22, h: 3.4, minR: 0.75, pts: 2, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+              createPropFromBlueprint({ type: "lamp", x: px, z: pz, yBase: 0.22 });
             } else {
-              const hm = buildLampOrHydrant(true);
-              hm.position.set(px, 0.22, pz);
-              addProp({ mesh: hm, x: px, z: pz, yBase: 0.22, h: 0.85, minR: 0.45, pts: 1, kind: "static", falling: false, fallTimer: 0, swallowedBy: null });
+              createPropFromBlueprint({ type: "hydrant", x: px, z: pz, yBase: 0.22 });
             }
           });
         });
@@ -598,14 +650,12 @@
           px = bx + (side === 0 ? -12.5 : side === 1 ? 12.5 : offset);
           pz = bz + (side === 2 ? -12.5 : side === 3 ? 12.5 : offset);
         }
-        const pm = buildPerson(SHIRT_COLORS[i % SHIRT_COLORS.length]);
-        pm.position.set(px, 0.22, pz);
-        const ang = Math.random() * Math.PI * 2;
-        addProp({
-          mesh: pm, x: px, z: pz, yBase: 0.22, h: 1.55, minR: 0.5, pts: 2,
-          kind: "pedestrian", walkTimer: Math.random() * 3,
-          dirX: Math.cos(ang), dirZ: Math.sin(ang),
-          falling: false, fallTimer: 0, swallowedBy: null
+        createPropFromBlueprint({
+          type: "pedestrian",
+          x: px,
+          z: pz,
+          yBase: 0.22,
+          shirtColor: SHIRT_COLORS[i % SHIRT_COLORS.length]
         });
       }
 
@@ -618,14 +668,16 @@
         const cx = horiz ? posAlong : roadC + laneOffset;
         const cz = horiz ? roadC - laneOffset : posAlong;
         const isBus = i % 5 === 0;
-        const cm = buildCar(isBus ? 0xfacc15 : CAR_COLORS[i % CAR_COLORS.length], isBus);
-        cm.position.set(cx, 0.03, cz);
-        cm.rotation.y = horiz ? (dir > 0 ? Math.PI / 2 : -Math.PI / 2) : (dir > 0 ? 0 : Math.PI);
-        addProp({
-          mesh: cm, x: cx, z: cz, yBase: 0.03, h: isBus ? 1.5 : 1.1,
-          minR: isBus ? 1.85 : 1.25, pts: isBus ? 8 : 5,
-          kind: "car", horiz, dir, speed: (isBus ? 6.0 : 8.5) + Math.random() * 2.5,
-          falling: false, fallTimer: 0, swallowedBy: null
+        createPropFromBlueprint({
+          type: "car",
+          x: cx,
+          z: cz,
+          yBase: 0.03,
+          horiz,
+          dir,
+          isBus,
+          carColor: CAR_COLORS[i % CAR_COLORS.length],
+          speed: (isBus ? 6.0 : 8.5) + Math.random() * 2.5
         });
       }
     }
@@ -769,6 +821,16 @@
             document.getElementById("playBtn").textContent = "PLAY AGAIN";
             overlay.classList.remove("hidden");
           }
+        } else {
+          // Process 1-to-1 timed respawns in Zen mode (each swallowed item returns 2 mins later)
+          for (let r = respawnQueue.length - 1; r >= 0; r--) {
+            respawnQueue[r].timer -= dt;
+            if (respawnQueue[r].timer <= 0) {
+              const item = respawnQueue[r];
+              respawnQueue.splice(r, 1);
+              createPropFromBlueprint(item.bp, true);
+            }
+          }
         }
 
         holes.forEach((h) => {
@@ -844,6 +906,13 @@
 
         for (let i = props.length - 1; i >= 0; i--) {
           const p = props[i];
+
+          // Smooth pop-in animation for respawned Zen items
+          if (p.spawnScale < 1) {
+            p.spawnScale = Math.min(1, p.spawnScale + dt * 2.8);
+            p.mesh.scale.setScalar(p.spawnScale);
+          }
+
           if (!p.falling) {
             if (p.kind === "car") {
               if (p.horiz) {
@@ -896,19 +965,28 @@
             if (p.fallTimer >= 1) {
               const h = p.swallowedBy;
               h.score += p.pts;
-              h.radius = Math.min(9.5, h.radius + p.pts * 0.018);
+              // 10x slower growth requirement in Zen mode
+              const growthFactor = gameMode === "zen" ? 0.0018 : 0.018;
+              h.radius = Math.min(9.5, h.radius + p.pts * growthFactor);
+
               if (h.isPlayer && h.radius >= nextMilestoneR) {
                 playSizeUpSound();
                 nextMilestoneR += 0.65;
+              }
+
+              // Queue this exact item to return 2 minutes (120s) after being swallowed
+              if (gameMode === "zen" && p.bp) {
+                respawnQueue.push({ bp: p.bp, timer: ZEN_RESPAWN_DELAY });
+              }
+
+              if (p.kind === "building") {
+                const bIdx = buildings.indexOf(p);
+                if (bIdx !== -1) buildings.splice(bIdx, 1);
               }
               scene.remove(p.mesh);
               props.splice(i, 1);
             }
           }
-        }
-
-        if (gameMode === "zen" && props.length < 75) {
-          spawnCity();
         }
 
         const camDist = 17 + player.radius * 4.8;
