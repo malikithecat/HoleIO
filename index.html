@@ -3,9 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="City Hole" />
   <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f172a'/%3E%3Ccircle cx='256' cy='256' r='176' fill='none' stroke='%23ec4899' stroke-width='22'/%3E%3Ccircle cx='256' cy='256' r='142' fill='none' stroke='%2338bdf8' stroke-width='12' stroke-dasharray='36 20'/%3E%3Ccircle cx='256' cy='256' r='124' fill='%23050811'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='112' fill='%230f172a'/%3E%3Ccircle cx='256' cy='256' r='176' fill='none' stroke='%23ec4899' stroke-width='22'/%3E%3Ccircle cx='256' cy='256' r='142' fill='none' stroke='%2338bdf8' stroke-width='12' stroke-dasharray='36 20'/%3E%3Ccircle cx='256' cy='256' r='124' fill='%23050811'/%3E%3C/svg%3E" />
   <title>City Hole</title>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
@@ -148,19 +152,15 @@
     function playSwallowSound(pts) {
       if (soundMuted) return;
       unlockAudio();
-      // Randomize pitch & timbre slightly on every single gulp
       const jitter = 0.86 + Math.random() * 0.32;
       if (pts <= 3) {
-        // Tiny items & pedestrians: bubbly high pop
         const base = (420 + Math.random() * 140) * jitter;
         playTone({ type: "sine", f0: base * 0.72, f1: base * 1.45, dur: 0.11, gain: 0.15 });
       } else if (pts <= 8) {
-        // Trees, cars & buses: mid-tone double gulp
         const base = (240 + Math.random() * 70) * jitter;
         playTone({ type: "triangle", f0: base * 1.2, f1: base * 0.65, dur: 0.14, gain: 0.2 });
         playTone({ type: "sine", f0: base * 0.9, f1: base * 1.5, dur: 0.12, gain: 0.14, delay: 0.05 });
       } else {
-        // Houses & skyscrapers: deep bass rumble + ascending chime
         const base = (115 + Math.random() * 35) * jitter;
         playTone({ type: "sawtooth", f0: base * 1.3, f1: base * 0.45, dur: 0.28, gain: 0.18 });
         playTone({ type: "sine", f0: 520 * jitter, f1: 780 * jitter, dur: 0.18, gain: 0.14, delay: 0.07 });
@@ -178,7 +178,7 @@
     function playSizeUpSound() {
       if (soundMuted) return;
       unlockAudio();
-      const root = 392 + Math.random() * 48; // slight key variation
+      const root = 392 + Math.random() * 48;
       [1, 1.25, 1.5, 2].forEach((mult, idx) => {
         playTone({ type: "triangle", f0: root * mult, f1: root * mult * 1.03, dur: 0.16, gain: 0.15, delay: idx * 0.065 });
       });
